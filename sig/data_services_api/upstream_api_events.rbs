@@ -1,0 +1,29 @@
+module DataServicesApi
+  # Sends the shared upstream API events (`*.upstream_api`) alongside this gem's
+  # own `*.data_services_api` events, through the same instrumenter
+  class UpstreamApiEvents
+    type call = { method: String, path: String?, query_string: String? }
+
+    NAMESPACE: String
+
+    @instrumenter: untyped
+
+    @upstream: String
+
+    def initialize: (untyped instrumenter, String upstream) -> void
+
+    def request: (untyped call) -> untyped
+
+    def response: (untyped call, status: Integer, duration: Numeric) -> untyped
+
+    def service_exception: (untyped call, exception: ServiceException, duration: Numeric) -> untyped
+
+    def connection_failure: (untyped call, exception: Exception, duration: Numeric) -> untyped
+
+    def retry: (method: String, path: String, exception: untyped, retry_count: Integer, will_retry_in: untyped) -> untyped
+
+    private
+
+    def send_event: (Symbol event, ::Hash[Symbol, untyped] call, **untyped details) -> untyped
+  end
+end

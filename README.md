@@ -162,6 +162,10 @@ all optional except `url`:
   conservative than the connection-failure retry budget since retrying an
   overloaded upstream aggressively can make things worse
 
+- `upstream` - the API's short name in the [shared upstream API
+  events](#shared-upstream-api-events). Defaults to `data-api`. Set it only if
+  an app calls more than one Data Services API and needs to tell them apart
+
 `Faraday::ResourceNotFound` (404) responses are not retried, since a 404 is
 not a transient failure.
 
@@ -373,6 +377,43 @@ design it would be the synthetic `Faraday::RetriableResponse` if a
 status-code-based `retry_statuses:` option were ever configured. This gem
 doesn't set that option today, so in practice it's always a real exception -
 but that's this gem's current configuration, not a structural guarantee.
+
+### Shared upstream API events
+
+Every call also sends the shared upstream API events, in the `upstream_api`
+namespace, through the same `instrumenter`. These are the events that every
+Epimorphics API client sends, so an app can record or log its API calls the
+same way whichever client made them. The
+[`epimetrics_rails`](https://github.com/epimorphics/epimetrics-rails) gem
+records the shared `api_*` Prometheus metrics from them. This gem doesn't
+depend on it: the events are just names and payloads.
+
+Each call sends `request.upstream_api`, then `retry.upstream_api` before each
+retry, then exactly one of `response`, `service_exception` or
+`connection_failure` (`.upstream_api`) after retries. Unlike the
+`*.data_services_api` events, every payload names the API and the method, and
+durations are seconds:
+
+| Field | Type | request | response | service_exception | connection_failure | retry |
+|---|---|---|---|---|---|---|
+| `upstream` | `String`, the `upstream` option | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `method` | `String`, upcased | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `path` | `String` (bare path) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `query_string` | `String`, nilable | ✓ | ✓ | ✓ | ✓ | - |
+| `status` | `Integer` | - | ✓ | nilable | - | - |
+| `exception` | | - | - | `ServiceException` | `Faraday::TimeoutError`/`ConnectionFailed`/`SSLError` | see above |
+| `duration` | `Float`, **seconds** | - | ✓ | ✓ | ✓ | - |
+| `retry_count` | `Integer`, 1-indexed | - | - | - | - | ✓ |
+| `will_retry_in` | `Float`, seconds | - | - | - | - | ✓ |
+
+A `service_exception` with a status below 400 is a response whose body
+couldn't be used, such as one cut off part-way. A TLS failure is a
+`connection_failure` here, though the call still raises a `ServiceException`.
+`query_string` is for logs: it
+holds user input, so never use it as a metric label.
+
+The `*.data_services_api` events are unchanged, and are still sent, so
+existing subscribers keep working.
 
 ### Subscribing to hooks in a Rails app
 

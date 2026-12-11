@@ -40,6 +40,9 @@ module DataServicesApi
     # start responding.
     DEFAULT_CONNECTION_TIMEOUT_SECONDS = 120
 
+    # The API's short name in the upstream API events (see UpstreamApiEvents)
+    DEFAULT_UPSTREAM = 'data-api'
+
     def initialize(config = {}) # rubocop:disable Metrics/MethodLength
       @instrumenter = config[:instrumenter] || (in_rails? && ActiveSupport::Notifications)
       @faraday_logger = config[:faraday_logger]
@@ -53,6 +56,9 @@ module DataServicesApi
       )
       @timeout_retry_options = DEFAULT_TIMEOUT_RETRY_OPTIONS.merge(
         config[:timeout_retry_options] || {}
+      )
+      @upstream_api_events = UpstreamApiEvents.new(
+        @instrumenter, config.fetch(:upstream, DEFAULT_UPSTREAM)
       )
     end
 
@@ -109,8 +115,10 @@ module DataServicesApi
     # is only used to report the query string on connection/service failures (a
     # successful response reports its own resolved query string from the Faraday
     # response itself)
-    def perform_request(http_url, query_params, require_items:) # rubocop:disable Metrics/MethodLength
+    def perform_request(http_url, query_params, require_items:) # rubocop:disable Metrics/MethodLength, Metrics/AbcSize
+      call = upstream_call(http_url, query_params)
       instrument_request(http_url, query_params)
+      @upstream_api_events.request(call)
 
       start_time = Process.clock_gettime(Process::CLOCK_MONOTONIC, :microsecond)
       conn = create_http_connection(http_url)
@@ -118,16 +126,43 @@ module DataServicesApi
       response = yield(conn)
       check_body(response, require_items)
       instrument_response(response, start_time)
+      @upstream_api_events.response(
+        call, status: response.status, duration: elapsed_seconds(start_time)
+      )
       response
     rescue Faraday::TimeoutError, Faraday::ConnectionFailed => e
       instrument_connection_failure(http_url, query_params, e, start_time)
+      @upstream_api_events.connection_failure(
+        call, exception: e, duration: elapsed_seconds(start_time)
+      )
       raise e
     rescue Faraday::Error => e
       service_exception = ServiceException.new(
         e.message, e.response_status, http_url, e.response_body
       )
       instrument_service_exception(http_url, query_params, service_exception, start_time)
+      upstream_api_failure(call, e, service_exception, elapsed_seconds(start_time))
       raise service_exception
+    end
+
+    # A Faraday::SSLError means no response arrived, so in the upstream API events
+    # it's a connection failure, though this gem still raises it as a ServiceException
+    def upstream_api_failure(call, error, service_exception, duration)
+      if error.is_a?(Faraday::SSLError)
+        @upstream_api_events.connection_failure(call, exception: error, duration:)
+      else
+        @upstream_api_events.service_exception(call, exception: service_exception, duration:)
+      end
+    end
+
+    # The method, path and query string of a call, for the upstream API events.
+    # Every call this gem makes is a GET
+    def upstream_call(http_url, query_params)
+      {
+        method: 'GET',
+        path: URI.parse(http_url).path,
+        query_string: query_params && URI.encode_www_form(query_params)
+      }
     end
 
     def create_http_connection(http_url) # rubocop:disable Metrics/MethodLength
@@ -201,7 +236,7 @@ module DataServicesApi
     # below). exception is normally Faraday::TimeoutError or ConnectionFailed;
     # it would be the synthetic Faraday::RetriableResponse if a status-code-based
     # retry_statuses: were ever configured, which this gem doesn't set today.
-    def instrument_retry(env, retry_count, exception, will_retry_in)
+    def instrument_retry(env, retry_count, exception, will_retry_in) # rubocop:disable Metrics/MethodLength
       instrumenter.instrument(
         'retry.data_services_api',
         path: env.url.path,
@@ -209,6 +244,10 @@ module DataServicesApi
         retry_count: retry_count + 1,
         exception:,
         will_retry_in:
+      )
+      @upstream_api_events.retry(
+        method: env.method.to_s.upcase, path: env.url.path,
+        exception:, retry_count: retry_count + 1, will_retry_in:
       )
     end
 
@@ -297,6 +336,12 @@ module DataServicesApi
     # The elapsed time in milliseconds since the given CLOCK_MONOTONIC microsecond timestamp
     def elapsed_ms(start_time)
       (Process.clock_gettime(Process::CLOCK_MONOTONIC, :microsecond) - start_time) / 1000
+    end
+
+    # The elapsed time in seconds (Float) since the given CLOCK_MONOTONIC microsecond
+    # timestamp, for the upstream API events
+    def elapsed_seconds(start_time)
+      (Process.clock_gettime(Process::CLOCK_MONOTONIC, :microsecond) - start_time).fdiv(1_000_000)
     end
   end
 end

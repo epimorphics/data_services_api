@@ -15,6 +15,8 @@ module DataServicesApi
 
     @timeout_retry_options: untyped
 
+    @upstream_api_events: UpstreamApiEvents
+
     attr_reader instrumenter: untyped
 
     attr_reader url: untyped
@@ -38,6 +40,9 @@ module DataServicesApi
     # should set connection_timeout above the time their slowest query takes to
     # start responding.
     DEFAULT_CONNECTION_TIMEOUT_SECONDS: Integer
+
+    # The API's short name in the upstream API events (see UpstreamApiEvents)
+    DEFAULT_UPSTREAM: String
 
     def initialize: (?::Hash[untyped, untyped] config) -> void
 
@@ -68,6 +73,14 @@ module DataServicesApi
     # successful response reports its own resolved query string from the Faraday
     # response itself)
     def perform_request: (untyped http_url, untyped query_params, require_items: bool) { (untyped) -> untyped } -> untyped
+
+    # A Faraday::SSLError means no response arrived, so in the upstream API events
+    # it's a connection failure, though this gem still raises it as a ServiceException
+    def upstream_api_failure: (UpstreamApiEvents::call? call, Faraday::Error error, ServiceException service_exception, Numeric duration) -> void
+
+    # The method, path and query string of a call, for the upstream API events.
+    # Every call this gem makes is a GET
+    def upstream_call: (untyped http_url, untyped query_params) -> UpstreamApiEvents::call
 
     def create_http_connection: (untyped http_url) -> untyped
 
@@ -135,5 +148,9 @@ module DataServicesApi
 
     # The elapsed time in milliseconds since the given CLOCK_MONOTONIC microsecond timestamp
     def elapsed_ms: (untyped start_time) -> untyped
+
+    # The elapsed time in seconds (Float) since the given CLOCK_MONOTONIC microsecond
+    # timestamp, for the upstream API events
+    def elapsed_seconds: (untyped start_time) -> Numeric
   end
 end

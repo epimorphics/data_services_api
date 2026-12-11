@@ -1,0 +1,62 @@
+# frozen_string_literal: true
+
+module DataServicesApi
+  # Sends the shared upstream API events, which any app can record without
+  # knowing which client made the call (the `epimetrics_rails` gem records the
+  # `api_*` metrics from them). They're sent alongside this gem's own
+  # `*.data_services_api` events, through the same instrumenter.
+  #
+  # Each call sends one `request.upstream_api`, a `retry.upstream_api` before
+  # each retry, then exactly one of `response`, `connection_failure` or
+  # `service_exception` (`.upstream_api`), after retries.
+  #
+  # Every payload has upstream (String, the API's short name), method (String,
+  # upcased) and path (String, no scheme, host or query). Durations are Float
+  # seconds. Extra keys by event:
+  #
+  # - request: query_string (String or nil)
+  # - response: query_string, status (Integer), duration
+  # - service_exception: query_string, status (Integer or nil), exception
+  #   (ServiceException), duration. A status below 400 means the API answered
+  #   but the body couldn't be used
+  # - connection_failure: query_string, exception (Faraday::TimeoutError,
+  #   ConnectionFailed or SSLError), duration
+  # - retry: exception, retry_count (Integer, 1-indexed), will_retry_in (Float
+  #   seconds)
+  #
+  # query_string is for logs: it's unbounded, so never use it as a metric label.
+  class UpstreamApiEvents
+    NAMESPACE = 'upstream_api'
+
+    def initialize(instrumenter, upstream)
+      @instrumenter = instrumenter
+      @upstream = upstream
+    end
+
+    def request(call)
+      send_event(:request, call)
+    end
+
+    def response(call, status:, duration:)
+      send_event(:response, call, status:, duration:)
+    end
+
+    def service_exception(call, exception:, duration:)
+      send_event(:service_exception, call, status: exception.status, exception:, duration:)
+    end
+
+    def connection_failure(call, exception:, duration:)
+      send_event(:connection_failure, call, exception:, duration:)
+    end
+
+    def retry(method:, path:, exception:, retry_count:, will_retry_in:)
+      send_event(:retry, { method:, path: }, exception:, retry_count:, will_retry_in:)
+    end
+
+    private
+
+    def send_event(event, call, **details)
+      @instrumenter&.instrument("#{event}.#{NAMESPACE}", { upstream: @upstream, **call, **details })
+    end
+  end
+end
