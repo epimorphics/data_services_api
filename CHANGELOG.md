@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 2.2.0 - 2026-12-11
+
+### Added
+
+- Every call also sends the shared upstream API events
+  (`request`, `retry`, `response`, `service_exception` and
+  `connection_failure`, in the `upstream_api` namespace), through the same
+  instrumenter. Their payloads name the API (`upstream`, from the new
+  `upstream` option, default `data-api`) and the method, and give durations
+  in seconds. The `epimetrics_rails` gem records the shared `api_*` metrics
+  from them. A TLS failure is a `connection_failure` there, since no response
+  arrived; it's still raised as a `ServiceException`. The `response` event
+  also has this gem's own `row_count`, as `response.data_services_api` does.
+  The `*.data_services_api` events are unchanged
+
 ## 2.1.0 - 2026-10-22
 
 ### Added
