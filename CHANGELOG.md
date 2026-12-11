@@ -18,8 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `upstream` option, default `data-api`) and the method, and give durations
   in seconds. The `epimetrics_rails` gem records the shared `api_*` metrics
   from them. A TLS failure is a `connection_failure` there, since no response
-  arrived; it's still raised as a `ServiceException`. The `*.data_services_api`
-  events are unchanged
+  arrived; it's still raised as a `ServiceException`. The `response` event
+  also has this gem's own `row_count`, as `response.data_services_api` does.
+  The `*.data_services_api` events are unchanged
 
 ## 2.1.0 - 2026-10-22
 

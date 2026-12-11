@@ -14,7 +14,7 @@ module DataServicesApi
 
     def request: (untyped call) -> untyped
 
-    def response: (untyped call, status: Integer, duration: Numeric) -> untyped
+    def response: (untyped call, status: Integer, duration: Numeric, row_count: Integer?) -> untyped
 
     def service_exception: (untyped call, exception: ServiceException, duration: Numeric) -> untyped
 

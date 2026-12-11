@@ -92,6 +92,12 @@ describe 'the upstream API events' do
       _(recorder.events.map(&:first)).must_include 'response.data_services_api'
     end
 
+    it "adds this gem's row_count: the number of items returned" do
+      get
+
+      _(recorder.payload('response.upstream_api')[:row_count]).must_equal 1
+    end
+
     describe 'with a configured upstream' do
       let(:config) { { upstream: 'ppd-data-api' } }
 
@@ -100,6 +106,19 @@ describe 'the upstream API events' do
 
         _(recorder.payload('response.upstream_api')[:upstream]).must_equal 'ppd-data-api'
       end
+    end
+  end
+
+  describe 'an explain call, whose body has no items' do
+    before { stub_api(status: 200, body: { meta: {}, sparql: 'SELECT ...' }.to_json) }
+
+    it 'sends a nil row_count rather than claiming 0 rows' do
+      service.api_get_explain_json(data_api, {})
+
+      payload = recorder.payload('response.upstream_api')
+
+      _(payload).must_include :row_count
+      _(payload[:row_count]).must_be_nil
     end
   end
 

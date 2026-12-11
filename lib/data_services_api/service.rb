@@ -127,7 +127,10 @@ module DataServicesApi
       check_body(response, require_items)
       instrument_response(response, start_time)
       @upstream_api_events.response(
-        call, status: response.status, duration: elapsed_seconds(start_time)
+        call,
+        status: response.status,
+        duration: elapsed_seconds(start_time),
+        row_count: row_count(response.body)
       )
       response
     rescue Faraday::TimeoutError, Faraday::ConnectionFailed => e

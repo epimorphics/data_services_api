@@ -15,7 +15,9 @@ module DataServicesApi
   # seconds. Extra keys by event:
   #
   # - request: query_string (String or nil)
-  # - response: query_string, status (Integer), duration
+  # - response: query_string, status (Integer), duration, and row_count, this
+  #   gem's own key (Integer, the number of `items`, or nil when the body has
+  #   none, such as an explain response)
   # - service_exception: query_string, status (Integer or nil), exception
   #   (ServiceException), duration. A status below 400 means the API answered
   #   but the body couldn't be used
@@ -24,7 +26,9 @@ module DataServicesApi
   # - retry: exception, retry_count (Integer, 1-indexed), will_retry_in (Float
   #   seconds)
   #
-  # query_string is for logs: it's unbounded, so never use it as a metric label.
+  # query_string and row_count are for logs: they're unbounded, so never use
+  # them as metric labels. Subscribers that serve every client must treat
+  # row_count as optional: other clients don't send it.
   class UpstreamApiEvents
     NAMESPACE = 'upstream_api'
 
@@ -37,8 +41,8 @@ module DataServicesApi
       send_event(:request, call)
     end
 
-    def response(call, status:, duration:)
-      send_event(:response, call, status:, duration:)
+    def response(call, status:, duration:, row_count:)
+      send_event(:response, call, status:, duration:, row_count:)
     end
 
     def service_exception(call, exception:, duration:)

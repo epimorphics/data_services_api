@@ -405,12 +405,19 @@ durations are seconds:
 | `duration` | `Float`, **seconds** | - | ✓ | ✓ | ✓ | - |
 | `retry_count` | `Integer`, 1-indexed | - | - | - | - | ✓ |
 | `will_retry_in` | `Float`, seconds | - | - | - | - | ✓ |
+| `row_count` | `Integer`, nilable, **data_services_api only** | - | ✓ | - | - | - |
 
 A `service_exception` with a status below 400 is a response whose body
 couldn't be used, such as one cut off part-way. A TLS failure is a
 `connection_failure` here, though the call still raises a `ServiceException`.
-`query_string` is for logs: it
-holds user input, so never use it as a metric label.
+
+`row_count` isn't part of the shared contract: it's this gem's own key, the
+number of rows in the body's `items`, or `nil` when there are none, such as
+for an explain response. Other API clients don't send it, so a subscriber that
+handles every client must treat it as optional.
+
+`query_string` and `row_count` are for logs: their values are unbounded, so
+never use them as metric labels.
 
 The `*.data_services_api` events are unchanged, and are still sent, so
 existing subscribers keep working.
