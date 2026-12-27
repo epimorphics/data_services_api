@@ -89,6 +89,7 @@ describe 'the upstream API events' do
     it 'still sends the data_services_api events' do
       get
 
+      _(recorder.events.map(&:first)).must_include 'requests.data_services_api'
       _(recorder.events.map(&:first)).must_include 'response.data_services_api'
     end
 
@@ -217,6 +218,66 @@ describe 'the upstream API events' do
       _ { get }.must_raise DataServicesApi::ServiceException
 
       _(recorder.payloads('service_exception.data_services_api').size).must_equal 1
+    end
+  end
+
+  describe 'the reason no response arrived' do
+    # Include TLS in the retry policy here so we can check both events for it.
+    let(:config) do
+      {
+        connection_failed_retry_options: {
+          max: 1, interval: 0, exceptions: [Faraday::ConnectionFailed, Faraday::SSLError]
+        },
+        timeout_retry_options: { max: 1, interval: 0 }
+      }
+    end
+
+    [
+      [Net::ReadTimeout, Faraday::TimeoutError, 'timeout'],
+      [Net::OpenTimeout, Faraday::ConnectionFailed, 'timeout'],
+      [Errno::ECONNREFUSED, Faraday::ConnectionFailed, 'refused'],
+      [SocketError, Faraday::ConnectionFailed, 'dns'],
+      [Errno::ECONNRESET, Faraday::ConnectionFailed, 'reset'],
+      [OpenSSL::SSL::SSLError, DataServicesApi::ServiceException, 'tls'],
+      [Errno::EHOSTUNREACH, Faraday::ConnectionFailed, 'other']
+    ].each do |failure, raised, reason|
+      it "reports #{reason} on retry and connection failure for #{failure}" do
+        stub_request(:get, /\A#{Regexp.escape(data_api)}/).to_raise(failure)
+
+        _ { get }.must_raise raised
+
+        _(recorder.payload('retry.upstream_api')[:reason]).must_equal reason
+        _(recorder.payload('connection_failure.upstream_api')[:reason]).must_equal reason
+      end
+    end
+  end
+
+  describe 'with legacy_events: false' do
+    let(:config) { { legacy_events: false, connection_failed_retry_options: { max: 1, interval: 0 } } }
+
+    it 'sends only the shared events, retaining the row count' do
+      stub_api(status: 200, body: { items: [{}] }.to_json)
+      get
+
+      _(recorder.events.map(&:first)).must_equal %w[request.upstream_api response.upstream_api]
+      _(recorder.payload('response.upstream_api')[:row_count]).must_equal 1
+    end
+
+    it 'sends only the shared events on a service error' do
+      stub_api(status: 503, body: 'Unavailable')
+
+      _ { get }.must_raise DataServicesApi::ServiceException
+
+      _(recorder.events.map(&:first)).must_equal %w[request.upstream_api service_exception.upstream_api]
+    end
+
+    it 'still sends shared retry and failure events' do
+      stub_request(:get, /\A#{Regexp.escape(data_api)}/).to_raise(Errno::ECONNREFUSED)
+
+      _ { get }.must_raise Faraday::ConnectionFailed
+
+      _(recorder.events.map(&:first)).must_equal %w[request.upstream_api retry.upstream_api connection_failure.upstream_api]
+      _(recorder.payload('retry.upstream_api')[:reason]).must_equal 'refused'
     end
   end
 

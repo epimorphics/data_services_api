@@ -44,7 +44,7 @@ module DataServicesApi
     DEFAULT_UPSTREAM = 'data-api'
 
     def initialize(config = {}) # rubocop:disable Metrics/MethodLength
-      @instrumenter = config[:instrumenter] || (in_rails? && ActiveSupport::Notifications)
+      configure_instrumentation(config)
       @faraday_logger = config[:faraday_logger]
       @faraday_logger_options = DEFAULT_FARADAY_LOGGER_OPTIONS.merge(
         config[:faraday_logger_options] || {}
@@ -56,9 +56,6 @@ module DataServicesApi
       )
       @timeout_retry_options = DEFAULT_TIMEOUT_RETRY_OPTIONS.merge(
         config[:timeout_retry_options] || {}
-      )
-      @upstream_api_events = UpstreamApiEvents.new(
-        @instrumenter, config.fetch(:upstream, DEFAULT_UPSTREAM)
       )
     end
 
@@ -90,6 +87,14 @@ module DataServicesApi
     end
 
     private
+
+    def configure_instrumentation(config)
+      @instrumenter = config[:instrumenter] || (in_rails? && ActiveSupport::Notifications)
+      @legacy_instrumenter = @instrumenter if config.fetch(:legacy_events, true)
+      @upstream_api_events = UpstreamApiEvents.new(
+        @instrumenter, config.fetch(:upstream, DEFAULT_UPSTREAM)
+      )
+    end
 
     # Get parsed JSON from the given URL
     def get_json(http_url, params, options, require_items:)
@@ -178,7 +183,7 @@ module DataServicesApi
         # middleware, is the one hook whose payload is NOT a plain Hash: it's the
         # raw Faraday::Env for the request (method, url, request_headers, etc, via
         # Faraday::Env's own accessors), unlike every other event below.
-        if instrumenter
+        if @legacy_instrumenter
           config.request :instrumentation, name: 'requests.data_services_api', instrumenter:
         end
         # Faraday::ResourceNotFound (404) is not transient and is deliberately not retried.
@@ -216,8 +221,8 @@ module DataServicesApi
       raise Faraday::ParsingError.new(problem, raw)
     end
 
-    # Add a retry_block to the given faraday-retry options that fires a
-    # retry.data_services_api notification before each retry attempt, preserving any
+    # Add a retry_block to the given faraday-retry options that fires the
+    # retry notifications before each retry attempt, preserving any
     # retry_block the caller already configured
     def with_retry_instrumentation(options)
       return options unless instrumenter
@@ -240,7 +245,7 @@ module DataServicesApi
     # it would be the synthetic Faraday::RetriableResponse if a status-code-based
     # retry_statuses: were ever configured, which this gem doesn't set today.
     def instrument_retry(env, retry_count, exception, will_retry_in) # rubocop:disable Metrics/MethodLength
-      instrumenter.instrument(
+      @legacy_instrumenter&.instrument(
         'retry.data_services_api',
         path: env.url.path,
         method: env.method.to_s.upcase,
@@ -270,7 +275,7 @@ module DataServicesApi
     # when there isn't one, such as for an explain response).
     def instrument_response(response, start_time)
       elapsed_time = elapsed_ms(start_time)
-      instrumenter&.instrument(
+      @legacy_instrumenter&.instrument(
         'response.data_services_api',
         response:,
         duration: elapsed_time,
@@ -287,7 +292,7 @@ module DataServicesApi
     # Payload: path (String, no scheme/host/query) and query_string (String or
     # nil - nil for GET requests with no params).
     def instrument_request(http_url, query_params)
-      instrumenter&.instrument(
+      @legacy_instrumenter&.instrument(
         'request.data_services_api',
         path: URI.parse(http_url).path,
         query_string: query_params && URI.encode_www_form(query_params)
@@ -301,7 +306,7 @@ module DataServicesApi
     # GET requests with no params), and duration (Integer milliseconds, see
     # #instrument_response). There's no status, since no response was received.
     def instrument_connection_failure(http_url, query_params, exception, start_time)
-      instrumenter&.instrument(
+      @legacy_instrumenter&.instrument(
         'connection_failure.data_services_api',
         exception:,
         path: URI.parse(http_url).path,
@@ -321,7 +326,7 @@ module DataServicesApi
     # the error; see Faraday::Error#response_status, which can happen for some
     # Faraday::ParsingError cases).
     def instrument_service_exception(http_url, query_params, exception, start_time)
-      instrumenter&.instrument(
+      @legacy_instrumenter&.instrument(
         'service_exception.data_services_api',
         exception:,
         path: URI.parse(http_url).path,
