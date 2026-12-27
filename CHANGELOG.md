@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- `retry.upstream_api` and `connection_failure.upstream_api` now report why
+  the attempt got no response in `reason` (`timeout`, `refused`, `dns`, `reset`,
+  `tls` or `other`).
+
+### Deprecated
+
+- The `*.data_services_api` events will be removed in a later major release.
+  They are still sent by default. Set `legacy_events: false` on `Service.new`
+  to send only the shared `*.upstream_api` events.
+
 ## 2.2.0 - 2026-12-11
 
 ### Added

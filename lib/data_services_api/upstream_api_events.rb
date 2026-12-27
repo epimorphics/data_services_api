@@ -1,9 +1,12 @@
 # frozen_string_literal: true
 
+require 'socket'
+require 'timeout'
+
 module DataServicesApi
   # Sends the shared upstream API events, which any app can record without
   # knowing which client made the call (the `epimetrics_rails` gem records the
-  # `api_*` metrics from them). They're sent alongside this gem's own
+  # `api_*` metrics from them). By default they're sent alongside this gem's own
   # `*.data_services_api` events, through the same instrumenter.
   #
   # Each call sends one `request.upstream_api`, a `retry.upstream_api` before
@@ -22,8 +25,8 @@ module DataServicesApi
   #   (ServiceException), duration. A status below 400 means the API answered
   #   but the body couldn't be used
   # - connection_failure: query_string, exception (Faraday::TimeoutError,
-  #   ConnectionFailed or SSLError), duration
-  # - retry: exception, retry_count (Integer, 1-indexed), will_retry_in (Float
+  #   ConnectionFailed or SSLError), reason (String), duration
+  # - retry: exception, reason, retry_count (Integer, 1-indexed), will_retry_in (Float
   #   seconds)
   #
   # query_string and row_count are for logs: they're unbounded, so never use
@@ -50,14 +53,36 @@ module DataServicesApi
     end
 
     def connection_failure(call, exception:, duration:)
-      send_event(:connection_failure, call, exception:, duration:)
+      reason = connection_reason(exception)
+      send_event(:connection_failure, call, exception:, duration:, reason:)
     end
 
     def retry(method:, path:, exception:, retry_count:, will_retry_in:)
-      send_event(:retry, { method:, path: }, exception:, retry_count:, will_retry_in:)
+      reason = connection_reason(exception)
+      send_event(:retry, { method:, path: }, exception:, retry_count:, will_retry_in:, reason:)
     end
 
     private
+
+    # Faraday's Net::HTTP adapter wraps open timeouts as ConnectionFailed,
+    # whereas read timeouts are TimeoutError. Never rely on the error text.
+    def connection_reason(exception)
+      return 'timeout' if exception.is_a?(Faraday::TimeoutError)
+      return 'tls' if exception.is_a?(Faraday::SSLError)
+      return 'other' unless exception.is_a?(Faraday::ConnectionFailed)
+
+      transport_reason(exception.wrapped_exception || exception.cause)
+    end
+
+    def transport_reason(error)
+      case error
+      when Timeout::Error then 'timeout'
+      when Errno::ECONNREFUSED then 'refused'
+      when SocketError then 'dns'
+      when Errno::ECONNRESET, Errno::EPIPE, EOFError then 'reset'
+      else 'other'
+      end
+    end
 
     def send_event(event, call, **details)
       @instrumenter&.instrument("#{event}.#{NAMESPACE}", { upstream: @upstream, **call, **details })

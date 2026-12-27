@@ -3,6 +3,8 @@ module DataServicesApi
   class Service
     @instrumenter: untyped
 
+    @legacy_instrumenter: untyped
+
     @faraday_logger: untyped
 
     @faraday_logger_options: untyped
@@ -61,6 +63,8 @@ module DataServicesApi
 
     private
 
+    def configure_instrumentation: (::Hash[untyped, untyped] config) -> void
+
     # Get parsed JSON from the given URL
     def get_json: (untyped http_url, untyped params, untyped options, require_items: bool) -> json_value
 
@@ -91,8 +95,8 @@ module DataServicesApi
     # messages are fixed strings, so they're safe to use as metric labels.
     def check_body: (untyped response, bool require_items) -> void
 
-    # Add a retry_block to the given faraday-retry options that fires a
-    # retry.data_services_api notification before each retry attempt, preserving any
+    # Add a retry_block to the given faraday-retry options that fires the
+    # retry notifications before each retry attempt, preserving any
     # retry_block the caller already configured
     def with_retry_instrumentation: (untyped options) -> untyped
 

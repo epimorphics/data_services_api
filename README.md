@@ -165,6 +165,9 @@ all optional except `url`:
 - `upstream` - the API's short name in the [shared upstream API
   events](#shared-upstream-api-events). Defaults to `data-api`. Set it only if
   an app calls more than one Data Services API and needs to tell them apart
+- `legacy_events` - set to `false` to stop all `*.data_services_api` events,
+  including Faraday's `requests.data_services_api`. Defaults to `true`.
+  The shared `*.upstream_api` events are sent either way
 
 `Faraday::ResourceNotFound` (404) responses are not retried, since a 404 is
 not a transient failure.
@@ -228,7 +231,7 @@ JSON whatever its `Content-Type`, so a page that isn't JSON (such as an HTML
 maintenance page served with a 200) raises `ServiceException`. So does an
 empty body, a bare JSON value such as a string or number, and a JSON object
 without an `items` array. These raise with the response's status (usually
-200) and the raw body as `service_message`, and fire
+200) and the raw body as `service_message`. With legacy events enabled, they fire
 `service_exception.data_services_api` instead of `response.data_services_api`.
 `Dataset#explain` returns a different shape, an object with the generated
 `sparql`, so it goes through `Service#api_get_explain_json`, which isn't
@@ -311,6 +314,10 @@ local credentials required.
 
 ### Prometheus monitoring
 
+The `*.data_services_api` events below are deprecated and will be removed
+in a later major release. Once your subscribers use the [shared upstream API
+events](#shared-upstream-api-events), set `legacy_events: false` on `Service.new`.
+
 This gem integrates with Prometheus monitoring, and supports general-purpose
 logging, by emitting the following `ActiveSupport::Notification`s via the
 configured `instrumenter`:
@@ -380,7 +387,7 @@ but that's this gem's current configuration, not a structural guarantee.
 
 ### Shared upstream API events
 
-Every call also sends the shared upstream API events, in the `upstream_api`
+Every call sends the shared upstream API events, in the `upstream_api`
 namespace, through the same `instrumenter`. These are the events that every
 Epimorphics API client sends, so an app can record or log its API calls the
 same way whichever client made them. The
@@ -402,6 +409,7 @@ durations are seconds:
 | `query_string` | `String`, nilable | ✓ | ✓ | ✓ | ✓ | - |
 | `status` | `Integer` | - | ✓ | nilable | - | - |
 | `exception` | | - | - | `ServiceException` | `Faraday::TimeoutError`/`ConnectionFailed`/`SSLError` | see above |
+| `reason` | `String` | - | - | - | ✓ | ✓ |
 | `duration` | `Float`, **seconds** | - | ✓ | ✓ | ✓ | - |
 | `retry_count` | `Integer`, 1-indexed | - | - | - | - | ✓ |
 | `will_retry_in` | `Float`, seconds | - | - | - | - | ✓ |
@@ -411,6 +419,10 @@ A `service_exception` with a status below 400 is a response whose body
 couldn't be used, such as one cut off part-way. A TLS failure is a
 `connection_failure` here, though the call still raises a `ServiceException`.
 
+`reason` describes why an attempt got no response. Read this field instead
+of inspecting the exception. Its values are `timeout` (including opening the
+connection), `refused`, `dns`, `reset`, `tls` and `other`.
+
 `row_count` isn't part of the shared contract: it's this gem's own key, the
 number of rows in the body's `items`, or `nil` when there are none, such as
 for an explain response. Other API clients don't send it, so a subscriber that
@@ -418,9 +430,6 @@ handles every client must treat it as optional.
 
 `query_string` and `row_count` are for logs: their values are unbounded, so
 never use them as metric labels.
-
-The `*.data_services_api` events are unchanged, and are still sent, so
-existing subscribers keep working.
 
 ### Subscribing to hooks in a Rails app
 
